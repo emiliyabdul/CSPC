@@ -10,3 +10,6 @@ dependencies:
 - snakemake
 - scipy
 - pandas
+- pip
+- pip:
+  - ucimlrepo
