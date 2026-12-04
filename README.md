@@ -174,3 +174,35 @@ conda activate cspc
 
 **Conclusion:**
 - Raw PCA explained 99.8% of the variance and had found nothing but a unit of measurement. The same 13 columns, scaled, let an algorithm that never saw a label recover three grape varieties with 96.6% agreement. Scaling was not a formality here, it was the whole result.
+
+## PW5 - Seismology: Where Was the Earthquake, and How Strong?
+**What I built:**
+- `explore.py` walks steps 1-8 on `seismogram_A.csv` and saves eight figures (`S1_channels`, `S1_quiet`, `S2_spectrum`, `S2_loglog`, `S3_removed`, `S4_windows`, `S5_arrivals`, `S7_spectrogram`). `analyse.py` holds `analyse(csv_file)`, which runs steps 3-8 **unchanged** on both records into `results/events.csv`; `report.py` turns that table into `results/report.txt`. Data: 30000 samples per channel, fs = **100 Hz**, 300 s of Z/N/E ground velocity.
+
+**The record and its spectrum (1-2):** the first weak shaking shows up on **Z**, the later strong shaking on **N and E** (peak |N| 14.0 mm/s, |E| 14.8 against |Z| 5.7). The station is **not still** beforehand: the first 60 s are a clean ~6.5 s swell of +/-0.006 mm/s.
+- `fftfreq` turns an array index into a physical frequency - index 15 means nothing until you know N and fs, as a frequency it is 0.05 Hz. The spectrum is mirrored because Z is real, so `X[-k] = conj(X[k])` and the negative half carries no new information. That is exactly why the filter masks on `np.abs(f)`.
+- Quiet-part mean amplitude by band: 0.1-0.5 Hz **5.2e-7**, 0.5-2 Hz 1.6e-8, 2-10 Hz 7.0e-9 m/s. **97.8%** of the background power sits in 0.1-0.5 Hz and peaks at **0.15 Hz** - the microseism. The earthquake adds energy across the whole band, but the quake-to-noise ratio is best at 0.5-2 Hz (x1085) and 2-10 Hz (x749), against x86 at 0.1-0.5 and x83 above 10.
+
+**The filter (3):** `np.allclose(ifft(fft(Z)).real, Z)` is **True**. Filtering means editing X and transforming back, so if the round trip were lossy every "filtered" trace would be corrupted by the transform itself rather than by the band I chose. The cut-offs follow from the spectra: **0.5 Hz** sits just above the microseism, **10 Hz** just above where the earthquake stops contributing.
+- `S3_removed.png` is mostly the large, long-period **surface waves** (3 mm/s near 160 s), with the microseism visible before 108 s. So the filter throws away real earthquake signal - acceptable here, because only the onsets are wanted, not the full waveform.
+
+**Envelope and arrivals (4-5):** 0.05 s leaves the envelope spiky (max 3.25e-3 against 1.86e-3 at 0.5 s), so one lucky sample can trip the threshold; 5 s is smooth but a centred window smears the onset **backwards**, pulling tP from 108.42 s to 106.49 s. 0.5 s keeps the onset sharp and the noise flat.
+- **tP = 108.42 s** (5% of the Z envelope), **tS = 144.08 s** (10% of the horizontal envelope, searched after tP + 2 s). `find_peaks` puts the horizontal maximum at **152.03 s, 7.95 s after tS**: the maximum is where the wave train is strongest, not where it starts. Using it would give S-P = 43.6 s and **R = 374 km instead of 306, 22% too far** - and always too far, since the bias only goes one way.
+
+**Distance and magnitude (6, 8):** one second of S-P buys `1/(1/vS - 1/vP)` = **8.58 km**, so the ~1 s uncertainty on tS is +/-8.6 km on R, or 2.8%. Origin time `tP - R/vP` = **59.04 s**, and record B independently gives 59.08 s.
+- `log10 R` is there because the same earthquake recorded twice as far away arrives weaker; drop it and that second station reports the quake **0.55 magnitude units smaller** (`log10 2 / 0.55`). One magnitude unit more means PGV x 10^0.55 = **x3.55** at the same distance - the "about 10 times" of the scale is x10 in a formula whose slope is 1, not 0.55.
+
+**Spectrogram (7):** the P arrives with the **highest** frequencies (broadband up to 10 Hz at 108 s), the S is stronger but lower, and the surface waves after ~160 s are the **lowest** and longest-lasting. The microseism runs as an unbroken bright stripe at 0.2 Hz across all 300 s. A single spectrum of the whole record shows which frequencies are present but averages over time, so it cannot say that 5 Hz energy exists only after 108 s - which is the entire basis of picking an arrival.
+
+| record | tP (s) | tS (s) | S-P (s) | R (km) | origin (s) | PGV (cm/s) | M |
+|---|---|---|---|---|---|---|---|
+| A | 108.42 | 144.08 | 35.66 | **306.1** | 59.04 | 1.5105 | **6.66** |
+| B | 84.25 | 102.43 | 18.18 | **156.1** | 59.08 | 0.5711 | **5.36** |
+
+- **B is closer** (156 vs 306 km), **A is stronger** (6.66 vs 5.36). B is nearer and still shakes the station less (PGV 0.57 vs 1.51 cm/s), which is the whole point of the distance correction: raw amplitude measures how close an earthquake was as much as how big it was.
+
+**Snakemake** (`conda activate cspc && cd PW5 && snakemake --cores 1`):
+- After deleting `results/` it ran all 3 jobs; run again it says `Nothing to be done`, both targets existing with no newer input. Rewording the summary in `report.py` reruns **only `report`**; changing the cut-off in `analyse.py` reruns **`analyse` then `report`**, because `results/events.csv` is `report`'s input and its numbers really did change. That is the difference worth having: cosmetic edits cost one cheap rule, a change to the physics re-derives everything downstream, and neither decision is mine to remember.
+
+**Conclusion:**
+- Every number here came out of one 300 s recording and two wave speeds. The step that mattered was refusing the obvious pick: the maximum of the shaking is easy to find and wrong by 22%, while the onset is faint, needs a filter and an envelope to see at all, and is the only thing that measures distance.
